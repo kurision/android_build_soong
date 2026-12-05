@@ -652,6 +652,44 @@ func TestDoNotPackageCrossPartitionDependencies(t *testing.T) {
 	android.AssertDeepEquals(t, "filesystem with dependencies on different partition", "bin/binfoo\n", fileList)
 }
 
+func TestPackageVendorModulesInSystem(t *testing.T) {
+	t.Parallel()
+	result := android.GroupFixturePreparers(fixture,
+		android.PrepareForTestWithBuildFlag("RELEASE_SOONG_IMAGE_VARIANT_ON_DEMAND", "false"),
+		android.PrepareForTestWithBuildFlag("RELEASE_SOONG_LINK_VARIANT_ON_DEMAND", "false"),
+		android.FixtureModifyProductVariables(func(variables android.FixtureProductVariables) {
+			variables.VendorPath = proptools.StringPtr("system/vendor")
+		})).RunTestWithBp(t, `
+		android_filesystem {
+			name: "myfilesystem",
+			partition_type: "system",
+			deps: ["vendorbin", "libvendor", "libboth"],
+		}
+		cc_binary {
+			name: "vendorbin",
+			vendor: true,
+			recovery_available: true,
+			shared_libs: ["libvendor"],
+		}
+		cc_library {
+			name: "libvendor",
+			vendor: true,
+			recovery_available: true,
+		}
+		cc_library {
+			name: "libboth",
+			vendor_available: true,
+		}
+	`)
+
+	partition := result.ModuleForTests(t, "myfilesystem", "android_common")
+	fileList := android.ContentFromFileRuleForTests(t, result.TestContext, partition.Output("fileList"))
+	android.AssertStringDoesContain(t, "vendor binary packaged in system", fileList, "vendor/bin/vendorbin\n")
+	android.AssertStringDoesContain(t, "vendor shared library packaged in system", fileList, "vendor/lib64/libvendor.so\n")
+	android.AssertStringDoesContain(t, "core shared library preferred", fileList, "\nlib64/libboth.so\n")
+	android.AssertStringDoesNotContain(t, "vendor variant not selected when core exists", fileList, "vendor/lib64/libboth.so")
+}
+
 // If a cc_library is listed in `deps`, and it has a shared and static variant, then the shared variant
 // should be installed.
 func TestUseSharedVariationOfNativeLib(t *testing.T) {

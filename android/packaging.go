@@ -489,6 +489,15 @@ func (p *PackagingBase) AddDeps(ctx BottomUpMutatorContext, depTag blueprint.Dep
 			return
 		}
 		targetVariation := t.Variations()
+		if partition, ok := ctx.Module().(PartitionTypeInterface); ok && partition.PartitionType() == "system" &&
+			t.Os == Android && ctx.DeviceConfig().VendorPath() == "system/vendor" &&
+			!ctx.OtherModuleDependencyVariantExists(targetVariation, dep) {
+			// Vendor modules still use the vendor image variant when installed under system/vendor.
+			vendorVariation := append(t.Variations(), blueprint.Variation{Mutator: "image", Variation: VendorVariation})
+			if ctx.OtherModuleDependencyVariantExists(vendorVariation, dep) {
+				targetVariation = vendorVariation
+			}
+		}
 
 		sharedVariation := blueprint.Variation{
 			Mutator:   "link",
